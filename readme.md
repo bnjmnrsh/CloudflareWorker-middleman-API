@@ -34,17 +34,17 @@ While Cloudflare Workers do have access to the powerful cache-control features o
 
 ### Errors 🚨
 
-In addition to console logs in the Workers Quick Edit interface, HTTP and upstream API errors are passed through to the response object with handleable `{'error': response}` entries for each request. A single non-responsive endpoint won't bring the whole thing down.
+In addition to console logs in the Workers Quick Edit interface, HTTP and upstream API errors are passed through to the response object with handleable `{'error': response}` entries for each request. A single non-responsive endpoint won't bring the whole thing down, and a response with a failed request in it is sent with `Cache-Control: no-store`, so browsers will ask again.
 
 ## What's cooking in this recipe? 🍲 🥘
 
-In this recipe, for demonstration, we use the [Weatherbit.io](https://www.weatherbit.io/) APIs, and we keep the API key hidden in an [environment variable](https://gomakethings.com/how-to-use-environment-variables-with-cloudflare-workers-and-vanilla-js/).
+In this recipe, for demonstration, we use the [Weatherbit.io](https://www.weatherbit.io/) APIs, and we keep the API key hidden in an encrypted [environment variable](https://gomakethings.com/how-to-use-environment-variables-with-cloudflare-workers-and-vanilla-js/).
 
 You'll need to:
 1. Have a [Cloudflare Workers account](https://dash.cloudflare.com/sign-up/workers)
 2. Have an API key from [Weatherbit.io](https://www.weatherbit.io/)
 3. Create a new Worker
-4. Create an environment variable on this worker named `WB_KEY` for your shiny new API key.
+4. Add your shiny new API key to this worker as a [secret](https://developers.cloudflare.com/workers/configuration/secrets/) named `WB_KEY`. (A plain-text variable works too, but anyone with access to your Cloudflare account can read it.)
 
 Once your worker is published, try running the URL for it in your browser: `https://YOURWORKER.YOURACCOUNT.workers.dev`
 
@@ -72,7 +72,6 @@ The Weatherbit API requires a location in order to do its `☀️ || ⛈` magic.
 > **access-control-allow-headers:** `*` <br>
 > **access-control-allow-methods:** `GET, OPTIONS`<br>
 > **access-control-allow-origin:** `*`<br>
-> **content-length:** `380`<br>
 > **content-type:** `application/json;charset=UTF-8`<br>
 > `{"USAGE":{"calls_remaining":XXXX,"historical_calls_count":null,"calls_count":"XXX","calls_reset_ts":XXXXXXX,"historical_calls_reset_ts":null,"historical_calls_remaining":null},"CURRENT":{"data": ⛄ ☀️⛅☔ } ... }`
 
@@ -102,15 +101,9 @@ fetch('https://YOURWORKER.YOURACCOUNT.workers.dev/?lat=28.385233&lon=-81.563873'
 
 ### What happens if my Cloudflare worker uses up its quota?
 
-#### Burst Rates
+At the time of writing, the free Workers plan has a limit of 100,000 requests a day, which resets at midnight UTC. What happens after that depends on how your route is set up: 'Fail closed' returns a Cloudflare error page (`1027`), while 'Fail open' responds as if there is no worker at all. Either way, your app won't get the JSON it's expecting, and should handle that gracefully.
 
-At the time of writing, free Workers' plans are subject to burst limits of 1,000 requests per minute. Beyond this, the Worker will return an HTTP `429` response, which your application should handle gracefully.
-
-#### Daily Limits
-
-At the time of writing, free Workers' plans are subject to a daily request limit of 100,000 requests. How requests greater than 100,000 a day are handled depends on how routes are set up in your workers. For our purposes, the default 'Fail closed' will respond as if there is no worker at all, returning an HTTP `552` status code, which your application should handle gracefully.
-
-Details on limits: [Workers Limits](https://developers.cloudflare.com/workers/platform/limits/#request)
+Details on limits: [Daily requests](https://developers.cloudflare.com/workers/platform/limits/#daily-requests)
 
 ---
 
@@ -127,7 +120,7 @@ But as you can see, it still returns a valid JSON object. So long as the respons
 
 #### What if I am using sloooowApi.com?
 
-CF states that the typical CPU runtime for a worker is less than one millisecond, with a cap of 10ms on the free tier and 50ms on the "Bundled" tier [[2]](https://developers.cloudflare.com/workers/platform/limits/#cpu-time). So, long-running computing processes have a hard ceiling. However, this doesn't include response times. There's **no 'hard limit'** on the amount of "real-time" a Worker may use waiting for a fetch response, as long as the client that made the request remains connected [[3]](https://developers.cloudflare.com/workers/platform/limits/#subrequests).
+CF states that the average worker uses around 2.2ms of CPU time per request, with a cap of 10ms on the free plan, and 30 seconds by default on the paid plan [[2]](https://developers.cloudflare.com/workers/platform/limits/#cpu-time). So, long-running computing processes have a hard ceiling. However, this doesn't include response times. There's **no 'hard limit'** on the amount of "real-time" a Worker may use waiting for a fetch response, as long as the client that made the request remains connected [[3]](https://developers.cloudflare.com/workers/platform/limits/#subrequests).
 
 ## Further Reading
 

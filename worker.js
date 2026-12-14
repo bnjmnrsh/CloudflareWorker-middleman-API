@@ -31,8 +31,8 @@ fetch('https://YOURWORKER.YOURACCOUNT.workers.dev/?lat=28.385233&lon=-81.563873'
 
   // Cache: The length of time for Cloudflare to preserve a cached value (Time To Live)
   const nTTL = 1800; // (seconds), 30 min
-  // 25 min for Expiry headers
-  const nExpiryMs = 25 * 60000;
+  // Cache: The length of time for browsers to reuse a complete response
+  const nBrowserTTL = 1500; // (seconds), 25 min
 
   // A named array of endpoints to fetch from
   // prettier-ignore
@@ -64,7 +64,11 @@ fetch('https://YOURWORKER.YOURACCOUNT.workers.dev/?lat=28.385233&lon=-81.563873'
 
   // Upstream fetch cache options
   const oFetchInit = {
-    cf: { cacheTtl: nTTL, cacheEverything: true },
+    cf: {
+      // Not cacheTtl: that would also hold on to rate limit and error responses
+      cacheTtlByStatus: { "200-299": nTTL, "300-599": -1 },
+      cacheEverything: true,
+    },
   };
 
   /**
@@ -74,13 +78,11 @@ fetch('https://YOURWORKER.YOURACCOUNT.workers.dev/?lat=28.385233&lon=-81.563873'
    * @returns {object}
    */
   function fBuildResponseHeaders(sOrigin) {
-    const sExpiry = new Date(Date.now() + nExpiryMs).toUTCString();
     const oHeaders = {
       "Access-Control-Allow-Origin": bDBG ? "*" : sOrigin,
       "Access-Control-Allow-Methods": "GET, OPTIONS",
       "Access-Control-Allow-Headers": "*",
-      "Cache-Control": `public, max-age=${Math.floor(nExpiryMs / 1000)}`,
-      Expires: sExpiry,
+      "Cache-Control": `public, max-age=${nBrowserTTL}`,
       "content-type": "application/json;charset=UTF-8",
     };
 
@@ -98,10 +100,9 @@ fetch('https://YOURWORKER.YOURACCOUNT.workers.dev/?lat=28.385233&lon=-81.563873'
    * @returns {Promise<object>}
    */
   async function fGatherResponse(response) {
+    // Don't pass on the error's message, it can include the URL and your API key
     if (!response || response instanceof Error) {
-      return {
-        error: `Fetch error: ${response ? response.message : "Unknown error"}`,
-      };
+      return { error: "Fetch error: no usable response from the API." };
     }
 
     const { headers } = response;
@@ -207,6 +208,11 @@ fetch('https://YOURWORKER.YOURACCOUNT.workers.dev/?lat=28.385233&lon=-81.563873'
       });
       return oCollated;
     };
+
+    // Don't let browsers hold on to a response with a failed request in it
+    const bAllOK =
+      aResponses.every((resp) => resp.ok) && aResults.every((el) => !el?.error);
+    if (!bAllOK) oResponseHeaders["Cache-Control"] = "no-store";
 
     return new Response(JSON.stringify(fCollated()), {
       headers: oResponseHeaders,
