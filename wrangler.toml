@@ -1,0 +1,14 @@
+# https://developers.cloudflare.com/workers/wrangler/configuration/
+name = "middleman-api"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Comma separated list of the origins that can use this API. All others get a 403.
+ALLOWED_ORIGINS = "https://YOURPROJECT.github.io"
+# "true" lets any origin in. `npm run dev` sets it for local work, leave it "false" here.
+DEBUG = "false"
+
+# Your API key is a secret, so it doesn't belong in this file:
+# - local development: copy .dev.vars.example to .dev.vars
+# - live: npx wrangler secret put API_KEY
