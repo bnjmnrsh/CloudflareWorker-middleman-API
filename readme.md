@@ -38,11 +38,11 @@ In addition to your Worker's console logs, HTTP and upstream API errors are pass
 
 ## What's cooking in this recipe? 🍲 🥘
 
-In this recipe, for demonstration, we use the [Weatherbit.io](https://www.weatherbit.io/) APIs, and we keep the API key hidden in an encrypted [environment variable](https://gomakethings.com/how-to-use-environment-variables-with-cloudflare-workers-and-vanilla-js/).
+In this recipe, for demonstration, we use three of the [OpenWeather](https://openweathermap.org/api) APIs (current weather, a 5-day forecast and air pollution), and we keep the API key hidden in an encrypted [environment variable](https://gomakethings.com/how-to-use-environment-variables-with-cloudflare-workers-and-vanilla-js/).
 
 You'll need:
 - A [Cloudflare Workers account](https://dash.cloudflare.com/sign-up/workers)
-- An API key from [Weatherbit.io](https://www.weatherbit.io/)
+- A free API key from [OpenWeather](https://home.openweathermap.org/users/sign_up). New keys can take up to two hours to start working.
 - [Node.js](https://nodejs.org/) 22.19 or newer
 
 ### 1. Try it on your computer
@@ -60,20 +60,19 @@ Add your shiny new API key to `.dev.vars`, which git ignores, and start the work
 npm run dev
 ```
 
-Open http://localhost:8787 in your browser. You should receive the following response:
+Open http://localhost:8787/?lat=28.385233&lon=-81.563873 in your browser. You should receive the following response:
 
 > **200 OK** <br>
 > **access-control-allow-headers:** `*` <br>
 > **access-control-allow-methods:** `GET, OPTIONS` <br>
 > **access-control-allow-origin:** `*`<br>
-> **cache-control:** `no-store`<br>
+> **cache-control:** `public, max-age=1500`<br>
 > **content-type:** `application/json;charset=UTF-8` <br>
-> `{"USAGE":{"calls_remaining":49756,"historical_calls_count":null,"calls_count":"244","calls_reset_ts":1616457599,"historical_calls_reset_ts":null,"historical_calls_remaining":null},"CURRENT":{"error":"Invalid Parameters supplied."},"HOURLY":{"error":"Invalid Parameters supplied."},"DAILY":{"error":"Invalid Parameters supplied."},"ALERTS":{"error":"Invalid Parameters supplied."}}`
+> `{"CURRENT":{"weather": ⛄ ☀️⛅☔ ... },"FORECAST":{"list":[ ... ]},"AIR":{"list":[ ... ]}}`
 
-The Weatherbit API requires a location in order to do its `☀️ || ⛈` magic. Try adding latitude and longitude values:
-http://localhost:8787/?lat=28.385233&lon=-81.563873
+If your key isn't working yet, each entry will have OpenWeather's error in it instead:
 
-> `{"USAGE":{"calls_remaining":XXXX,"historical_calls_count":null,"calls_count":"XXX","calls_reset_ts":XXXXXXX,"historical_calls_reset_ts":null,"historical_calls_remaining":null},"CURRENT":{"data": ⛄ ☀️⛅☔ } ... }`
+> `{"CURRENT":{"cod":401,"message":"Invalid API key. Please see https://openweathermap.org/faq#error401 for more info."}, ... }`
 
 `npm run dev` sets `DEBUG` to `"true"`, which lets any origin in. Leave it as `"false"` in `wrangler.toml`, so that your live worker only answers your app.
 
@@ -83,7 +82,7 @@ In `wrangler.toml`, set `name` to what you'd like to call your worker, and `ALLO
 
 ```shell
 npm run deploy
-npx wrangler secret put WB_KEY
+npx wrangler secret put API_KEY
 ```
 
 Now open `https://YOURWORKER.YOURACCOUNT.workers.dev` in your browser. As you're not visiting from your app, you should receive the following response:
@@ -93,15 +92,32 @@ Now open `https://YOURWORKER.YOURACCOUNT.workers.dev` in your browser. As you're
 > **content-type:** `text/plain;charset=UTF-8` <br>
 > `Requests are not allowed from this domain.`<br>
 
+If you use OpenWeather's data in your app, their free plan asks you to [credit them](https://openweathermap.org/faq) somewhere visible.
+
 ### Prefer to copy and paste?
 
-`worker.js` has no dependencies, so you can skip the command line. Create a new worker in the Cloudflare dashboard, replace its code with `worker.js`, and deploy it. Then in its settings, add a variable named `ALLOWED_ORIGINS` and a secret named `WB_KEY`.
+`worker.js` has no dependencies, so you can skip the command line. Create a new worker in the Cloudflare dashboard, replace its code with `worker.js`, and deploy it. Then in its settings, add a variable named `ALLOWED_ORIGINS` and a secret named `API_KEY`.
 
 🍸!
 
+## Swap in your own APIs 🔀
+
+The weather is only an example. To use something else, change the list in `fEndpoints`. Each entry has the name you'd like in the response, and a URL:
+
+```javascript
+const fEndpoints = ({ API_KEY }) => [
+  ["BOOKS", `https://api.example.com/v1/books?key=${API_KEY}`],
+  ["FILMS", "https://films.example.org/latest?limit=10"],
+];
+```
+
+Anything in your visitor's query (like `?lat=28.385233&lon=-81.563873`) is added to every URL. Whatever is already in a URL, such as your key, can't be changed by the visitor.
+
+If your APIs need more than one key, add another secret and use it in the same way: `({ API_KEY, OTHER_KEY }) =>`.
+
 ## Testing
 
-`npm test` runs the worker against stand-in APIs, so it doesn't use up your Weatherbit quota.
+`npm test` runs the worker against stand-in APIs, so it doesn't use up your OpenWeather quota.
 
 To check your live API, pop open the console in your browser while on one of your `ALLOWED_ORIGINS` and run the following:
 
@@ -127,8 +143,8 @@ Version 1 was a single file using Cloudflare's older Service Worker format. Vers
 - `bDBG` is now the `DEBUG` variable.
 - `aAllowed` is now the `ALLOWED_ORIGINS` variable, separated by commas.
 - `aToFetch` is now `fEndpoints`, which is given your secrets and variables.
-- `WB_KEY` keeps its name. If it's a plain variable on your worker, replace it with a secret: `npm run deploy` removes any variables that aren't in `wrangler.toml`.
-- `USEAGE` in the response is now spelled `USAGE`.
+- `WB_KEY` is now a secret named `API_KEY`. `npm run deploy` removes any plain variables that aren't in `wrangler.toml`.
+- The example uses OpenWeather instead of Weatherbit, so the names and data in the response are different. To stay with Weatherbit, put your old URLs in `fEndpoints`.
 
 ## What happens when... 🔥🔥🔥🔥
 
@@ -146,10 +162,10 @@ CF caps the number of subrequests at 50 (on the Free plan), with each redirect c
 
 #### What if I go over quota on one of my 3rd party APIs?
 
-Third parties may handle this differently, though rejection will likely come in the form of some flavour of `4XX`, with `429 Too Many Requests` typical for rate limiting. As this example uses the Weatherbit API, instead of sending their typical `data` object, Weatherbit responds with:
-`{ "status_code": 429, "status_message": "Your request count (1022) is over the allowed limit of 1000 per day - Upgrade your key, or retry after 848.16666666667 minutes" }`
+Third parties may handle this differently, though rejection will likely come in the form of some flavour of `4XX`, with `429 Too Many Requests` typical for rate limiting. OpenWeather, for example, responds with:
+`{ "cod": 429, "message": "Your account is temporary blocked due to exceeding of requests limitation of your subscription type. Please choose the proper subscription http://openweathermap.org/price" }`
 
-But as you can see, it still returns a valid JSON object. So long as the response is JSON, our example passes it along for the client to handle. In this case, testing for the lack of a `data` object and/or the presence of a `status_code` should be sufficient to handle the issue gracefully.
+But as you can see, it still returns a valid JSON object. So long as the response is JSON, our example passes it along for the client to handle. In this case, checking that `CURRENT.weather`, `FORECAST.list` and `AIR.list` are there before you use them should be sufficient to handle the issue gracefully.
 
 #### What if I am using sloooowApi.com?
 

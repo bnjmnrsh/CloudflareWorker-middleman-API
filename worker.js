@@ -7,7 +7,7 @@
  * ex: https://YOURWORKER.YOURACCOUNT.workers.dev/?lat=28.385233&lon=-81.563873
  *
  * Settings (wrangler.toml, or your Worker's settings in the Cloudflare dashboard):
- * - WB_KEY: your Weatherbit API key, stored as a secret
+ * - API_KEY: your OpenWeather API key, stored as a secret
  * - ALLOWED_ORIGINS: comma separated list of the origins that can use this API
  * - DEBUG: "true" lets any origin in, for local development only
  */
@@ -34,27 +34,44 @@ const nTTL = 1800; // (seconds), 30 min
 const nBrowserTTL = 1500; // (seconds), 25 min
 
 /**
- * A named array of endpoints to fetch from
+ * A named array of endpoints to fetch from, swap in your own
+ *
+ * The visitor's query (ex: lat and lon) is added to each URL. Anything already
+ * in the URL here can't be changed by the visitor, including your API key.
  *
  * @param {object} oEnv
  * @returns {string[][]} [name, URL]
  */
-const fEndpoints = ({ WB_KEY }) => [
+const fEndpoints = ({ API_KEY }) => [
   [
-    "USAGE",
-    `https://api.weatherbit.io/v2.0/subscription/usage?key=${WB_KEY}`,
-  ],
-  ["CURRENT", `https://api.weatherbit.io/v2.0/current?key=${WB_KEY}`],
-  [
-    "HOURLY",
-    `https://api.weatherbit.io/v2.0/forecast/hourly?key=${WB_KEY}&hours=48`,
+    "CURRENT",
+    `https://api.openweathermap.org/data/2.5/weather?appid=${API_KEY}&units=metric`,
   ],
   [
-    "DAILY",
-    `https://api.weatherbit.io/v2.0/forecast/daily?key=${WB_KEY}&days=16`,
+    "FORECAST",
+    `https://api.openweathermap.org/data/2.5/forecast?appid=${API_KEY}&units=metric`,
   ],
-  ["ALERTS", `https://api.weatherbit.io/v2.0/alerts?key=${WB_KEY}`],
+  [
+    "AIR",
+    `https://api.openweathermap.org/data/2.5/air_pollution?appid=${API_KEY}`,
+  ],
 ];
+
+/**
+ * Add the visitor's query to an endpoint's URL
+ *
+ * @param {string} sUrl
+ * @param {URLSearchParams} searchParams
+ * @returns {string}
+ */
+function fBuildUrl(sUrl, searchParams) {
+  const oUrl = new URL(sUrl);
+  const aOwn = [...oUrl.searchParams.keys()];
+  for (const [sName, sValue] of searchParams) {
+    if (!aOwn.includes(sName)) oUrl.searchParams.append(sName, sValue);
+  }
+  return oUrl.toString();
+}
 
 /**
  * @param {object} oEnv
@@ -99,7 +116,7 @@ function fBuildResponseHeaders(sOrigin, bDebug) {
 }
 
 /**
- * Gather returning response from Weatherbit API fetch request
+ * Gather returning response from an API fetch request
  *
  * @param {Response|Error} response
  * @returns {Promise<object>}
@@ -134,7 +151,7 @@ async function fGatherResponse(response) {
 }
 
 /**
- * Fetch JSON from Weatherbit APIs
+ * Fetch JSON from all the APIs
  *
  * @param {Request} oRequest
  * @param {object} oEnv secrets and variables
@@ -169,8 +186,8 @@ async function fHandleRequest(oRequest, oEnv) {
     });
   }
 
-  if (!oEnv.WB_KEY) {
-    console.error("WB_KEY is not set, see the readme");
+  if (!oEnv.API_KEY) {
+    console.error("API_KEY is not set, see the readme");
     return new Response(JSON.stringify({ error: "API key not configured." }), {
       status: 500,
       headers: { ...oResponseHeaders, "Cache-Control": "no-store" },
@@ -178,9 +195,6 @@ async function fHandleRequest(oRequest, oEnv) {
   }
 
   const { searchParams } = new URL(oRequest.url);
-  // Prevent clients from overriding the worker's API key query parameter
-  searchParams.delete("key");
-  const sQuery = searchParams.toString();
 
   // Capture and process any custom flags
   // const foo = searchParams.get('foo')
@@ -192,8 +206,7 @@ async function fHandleRequest(oRequest, oEnv) {
   const aToFetch = fEndpoints(oEnv);
   const aResponses = await Promise.all(
     aToFetch.map(function (aURL) {
-      const sTargetUrl = sQuery ? `${aURL[1]}&${sQuery}` : aURL[1];
-      return fetch(sTargetUrl, oFetchInit)
+      return fetch(fBuildUrl(aURL[1], searchParams), oFetchInit)
         .then((oResponse) => {
           return oResponse;
         })

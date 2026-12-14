@@ -1,2 +1,2 @@
 # Copy this file to .dev.vars, which git ignores, and add your key
-WB_KEY="YOUR_WEATHERBIT_API_KEY"
+API_KEY="YOUR_OPENWEATHER_API_KEY"

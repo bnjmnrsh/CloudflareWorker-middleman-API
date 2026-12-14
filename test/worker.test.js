@@ -4,7 +4,7 @@ import worker from "../worker.js";
 
 const sOrigin = "https://example.github.io";
 const oEnv = {
-  WB_KEY: "SECRETKEY",
+  API_KEY: "SECRETKEY",
   ALLOWED_ORIGINS: `https://other.github.io, ${sOrigin}`,
   DEBUG: "false",
 };
@@ -27,7 +27,7 @@ const fAsk = (oInit = {}, oEnvChanges = {}, sQuery = "?lat=1&lon=2") =>
 // Answer every API with { data: 1 }, except CURRENT when fCurrent is given
 const fMockApis = (fCurrent) =>
   mock.method(globalThis, "fetch", async (sUrl) =>
-    fCurrent && sUrl.includes("/v2.0/current") ? fCurrent() : fJson({ data: 1 })
+    fCurrent && sUrl.includes("/2.5/weather") ? fCurrent() : fJson({ data: 1 })
   );
 
 beforeEach(() => mock.method(console, "error", () => {}));
@@ -78,18 +78,21 @@ describe("methods", () => {
 describe("API key", () => {
   it("sends its own key and ignores the visitor's", async () => {
     const oFetch = fMockApis();
-    await fAsk({}, {}, "?lat=1&key=EVIL");
-    assert.equal(oFetch.mock.callCount(), 5);
+    await fAsk({}, {}, "?lat=1&appid=EVIL&units=imperial&lang=gd");
+    assert.equal(oFetch.mock.callCount(), 3);
     for (const { arguments: aArgs } of oFetch.mock.calls) {
       const { searchParams } = new URL(aArgs[0]);
-      assert.deepEqual(searchParams.getAll("key"), ["SECRETKEY"]);
+      assert.deepEqual(searchParams.getAll("appid"), ["SECRETKEY"]);
       assert.equal(searchParams.get("lat"), "1");
+      assert.equal(searchParams.get("lang"), "gd");
     }
+    const { searchParams } = new URL(oFetch.mock.calls[0].arguments[0]);
+    assert.deepEqual(searchParams.getAll("units"), ["metric"]);
   });
 
   it("says so when the key isn't set", async () => {
     const oFetch = fMockApis();
-    const oResponse = await fAsk({}, { WB_KEY: undefined });
+    const oResponse = await fAsk({}, { API_KEY: undefined });
     assert.equal(oResponse.status, 500);
     assert.equal(oResponse.headers.get("cache-control"), "no-store");
     assert.equal(oFetch.mock.callCount(), 0);
@@ -101,11 +104,9 @@ describe("responses", () => {
     fMockApis();
     const oResponse = await fAsk();
     assert.deepEqual(await oResponse.json(), {
-      USAGE: { data: 1 },
       CURRENT: { data: 1 },
-      HOURLY: { data: 1 },
-      DAILY: { data: 1 },
-      ALERTS: { data: 1 },
+      FORECAST: { data: 1 },
+      AIR: { data: 1 },
     });
     assert.equal(
       oResponse.headers.get("cache-control"),
@@ -114,12 +115,12 @@ describe("responses", () => {
   });
 
   const oFailures = {
-    "a rate limit": () => fJson({ status_code: 429 }, 429),
+    "a rate limit": () => fJson({ cod: 429 }, 429),
     "an HTML error page": () => new Response("<h1>Down</h1>", { status: 503 }),
     "malformed JSON": () =>
       new Response("{", { headers: { "content-type": "application/json" } }),
     "a failed request": () => {
-      throw new TypeError("Too many redirects. https://x.example?key=SECRETKEY");
+      throw new TypeError("Too many redirects. https://x.example?appid=SECRETKEY");
     },
   };
   for (const [sName, fCurrent] of Object.entries(oFailures)) {
@@ -127,11 +128,11 @@ describe("responses", () => {
       fMockApis(fCurrent);
       const oResponse = await fAsk();
       const sBody = await oResponse.text();
-      const { CURRENT, DAILY } = JSON.parse(sBody);
+      const { CURRENT, AIR } = JSON.parse(sBody);
       assert.equal(oResponse.status, 200);
       assert.equal(oResponse.headers.get("cache-control"), "no-store");
-      assert.ok(CURRENT.error || CURRENT.status_code);
-      assert.deepEqual(DAILY, { data: 1 });
+      assert.ok(CURRENT.error || CURRENT.cod);
+      assert.deepEqual(AIR, { data: 1 });
       assert.ok(!sBody.includes("SECRETKEY"));
     });
   }
