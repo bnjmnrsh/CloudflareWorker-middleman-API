@@ -22,64 +22,88 @@ Anecdotal experience based on flaky broadband in rural Scotland and an even shod
 
 ### Roll your own API from multiple sources 🚪🚪🚪
 
-The `aToFetch` array provides a mechanism for naming multiple API endpoints, and all the responses are returned as one unified JSON object.
+The `fEndpoints` list in `worker.js` provides a mechanism for naming multiple API endpoints, and all the responses are returned as one unified JSON object.
 
 ### Hotlink protection ⛓️⛓️
 
-You can also check the `Origin` header of incoming requests; if it's not from one of your whitelisted origins (i.e. your app), it's rejected with a `403` response -- No tacos for you, sir/ma'am!
+You can also check the `Origin` header of incoming requests; if it's not from one of your `ALLOWED_ORIGINS` (i.e. your app), it's rejected with a `403` response -- No tacos for you, sir/ma'am!
 
 ### Caching 🚤
 
-While Cloudflare Workers do have access to the powerful cache-control features of the [Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/), for Workers using [fetch](https://developers.cloudflare.com/workers/reference/how-the-cache-works/#fetch) (as we are), Cloudflare offers [a simplified caching API](https://developers.cloudflare.com/workers/examples/cache-using-fetch/).
+While Cloudflare Workers do have access to the powerful cache-control features of the [Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/), for Workers using [fetch](https://developers.cloudflare.com/workers/reference/how-the-cache-works/#fetch) (as we are), Cloudflare offers [a simplified caching API](https://developers.cloudflare.com/workers/examples/cache-using-fetch/). The Cache API could store the collated response as well, but it only works if your worker has its own domain, not on a `workers.dev` address.
 
 ### Errors 🚨
 
-In addition to console logs in the Workers Quick Edit interface, HTTP and upstream API errors are passed through to the response object with handleable `{'error': response}` entries for each request. A single non-responsive endpoint won't bring the whole thing down, and a response with a failed request in it is sent with `Cache-Control: no-store`, so browsers will ask again.
+In addition to your Worker's console logs, HTTP and upstream API errors are passed through to the response object with handleable `{'error': response}` entries for each request. A single non-responsive endpoint won't bring the whole thing down, and a response with a failed request in it is sent with `Cache-Control: no-store`, so browsers will ask again.
 
 ## What's cooking in this recipe? 🍲 🥘
 
 In this recipe, for demonstration, we use the [Weatherbit.io](https://www.weatherbit.io/) APIs, and we keep the API key hidden in an encrypted [environment variable](https://gomakethings.com/how-to-use-environment-variables-with-cloudflare-workers-and-vanilla-js/).
 
-You'll need to:
-1. Have a [Cloudflare Workers account](https://dash.cloudflare.com/sign-up/workers)
-2. Have an API key from [Weatherbit.io](https://www.weatherbit.io/)
-3. Create a new Worker
-4. Add your shiny new API key to this worker as a [secret](https://developers.cloudflare.com/workers/configuration/secrets/) named `WB_KEY`. (A plain-text variable works too, but anyone with access to your Cloudflare account can read it.)
+You'll need:
+- A [Cloudflare Workers account](https://dash.cloudflare.com/sign-up/workers)
+- An API key from [Weatherbit.io](https://www.weatherbit.io/)
+- [Node.js](https://nodejs.org/) 22.19 or newer
 
-Once your worker is published, try running the URL for it in your browser: `https://YOURWORKER.YOURACCOUNT.workers.dev`
+### 1. Try it on your computer
 
-You should receive the following response:
+Clone this repo, then:
+
+```shell
+npm install
+cp .dev.vars.example .dev.vars
+```
+
+Add your shiny new API key to `.dev.vars`, which git ignores, and start the worker:
+
+```shell
+npm run dev
+```
+
+Open http://localhost:8787 in your browser. You should receive the following response:
+
+> **200 OK** <br>
+> **access-control-allow-headers:** `*` <br>
+> **access-control-allow-methods:** `GET, OPTIONS` <br>
+> **access-control-allow-origin:** `*`<br>
+> **cache-control:** `no-store`<br>
+> **content-type:** `application/json;charset=UTF-8` <br>
+> `{"USAGE":{"calls_remaining":49756,"historical_calls_count":null,"calls_count":"244","calls_reset_ts":1616457599,"historical_calls_reset_ts":null,"historical_calls_remaining":null},"CURRENT":{"error":"Invalid Parameters supplied."},"HOURLY":{"error":"Invalid Parameters supplied."},"DAILY":{"error":"Invalid Parameters supplied."},"ALERTS":{"error":"Invalid Parameters supplied."}}`
+
+The Weatherbit API requires a location in order to do its `☀️ || ⛈` magic. Try adding latitude and longitude values:
+http://localhost:8787/?lat=28.385233&lon=-81.563873
+
+> `{"USAGE":{"calls_remaining":XXXX,"historical_calls_count":null,"calls_count":"XXX","calls_reset_ts":XXXXXXX,"historical_calls_reset_ts":null,"historical_calls_remaining":null},"CURRENT":{"data": ⛄ ☀️⛅☔ } ... }`
+
+`npm run dev` sets `DEBUG` to `"true"`, which lets any origin in. Leave it as `"false"` in `wrangler.toml`, so that your live worker only answers your app.
+
+### 2. Put it live
+
+In `wrangler.toml`, set `name` to what you'd like to call your worker, and `ALLOWED_ORIGINS` to your app's address. For more than one, separate them with commas. Then publish it, and store your API key as a [secret](https://developers.cloudflare.com/workers/configuration/secrets/):
+
+```shell
+npm run deploy
+npx wrangler secret put WB_KEY
+```
+
+Now open `https://YOURWORKER.YOURACCOUNT.workers.dev` in your browser. As you're not visiting from your app, you should receive the following response:
 
 > **403 Not a whitelisted domain.** <br>
 > **content-length:** `42` <br>
 > **content-type:** `text/plain;charset=UTF-8` <br>
 > `Requests are not allowed from this domain.`<br>
 
-Now set the variable `bDBG = true` and re-run the request. You should now get the following:
+### Prefer to copy and paste?
 
-> **200 OK** <br>
-> **access-control-allow-headers:** `*` <br>
-> **access-control-allow-methods:** `GET, OPTIONS` <br>
-> **access-control-allow-origin:** `*`<br>
-> **content-length:** `380`<br>
-> **content-type:** `application/json;charset=UTF-8` <br>
-> `{"USAGE":{"calls_remaining":49756,"historical_calls_count":null,"calls_count":"244","calls_reset_ts":1616457599,"historical_calls_reset_ts":null,"historical_calls_remaining":null},"CURRENT":{"error":"Invalid Parameters supplied."},"HOURLY":{"error":"Invalid Parameters supplied."},"DAILY":{"error":"Invalid Parameters supplied."},"ALERTS":{"error":"Invalid Parameters supplied."}}`
-
-The Weatherbit API requires a location in order to do its `☀️ || ⛈` magic. Try adding latitude and longitude values:
-`https://YOURWORKER.YOURACCOUNT.workers.dev/?lat=28.385233&lon=-81.563873`
-
-> **200 OK** <br>
-> **access-control-allow-headers:** `*` <br>
-> **access-control-allow-methods:** `GET, OPTIONS`<br>
-> **access-control-allow-origin:** `*`<br>
-> **content-type:** `application/json;charset=UTF-8`<br>
-> `{"USAGE":{"calls_remaining":XXXX,"historical_calls_count":null,"calls_count":"XXX","calls_reset_ts":XXXXXXX,"historical_calls_reset_ts":null,"historical_calls_remaining":null},"CURRENT":{"data": ⛄ ☀️⛅☔ } ... }`
+`worker.js` has no dependencies, so you can skip the command line. Create a new worker in the Cloudflare dashboard, replace its code with `worker.js`, and deploy it. Then in its settings, add a variable named `ALLOWED_ORIGINS` and a secret named `WB_KEY`.
 
 🍸!
 
 ## Testing
 
-Once your API is live, you probably don't want to set the `bDBG` boolean variable to true again. However, for quick checks of what your responses are, you can pop open the console in your browser while on one of your whitelisted domains and run the following:
+`npm test` runs the worker against stand-in APIs, so it doesn't use up your Weatherbit quota.
+
+To check your live API, pop open the console in your browser while on one of your `ALLOWED_ORIGINS` and run the following:
 
 ```javascript
 fetch('https://YOURWORKER.YOURACCOUNT.workers.dev/?lat=28.385233&lon=-81.563873')
@@ -96,6 +120,15 @@ fetch('https://YOURWORKER.YOURACCOUNT.workers.dev/?lat=28.385233&lon=-81.563873'
 	console.warn(error)
 })
 ```
+
+## Updating from version 1
+
+Version 1 was a single file using Cloudflare's older Service Worker format. Version 2 is an [ES module](https://developers.cloudflare.com/workers/reference/migrate-to-module-workers/), and its settings live outside the code:
+- `bDBG` is now the `DEBUG` variable.
+- `aAllowed` is now the `ALLOWED_ORIGINS` variable, separated by commas.
+- `aToFetch` is now `fEndpoints`, which is given your secrets and variables.
+- `WB_KEY` keeps its name. If it's a plain variable on your worker, replace it with a secret: `npm run deploy` removes any variables that aren't in `wrangler.toml`.
+- `USEAGE` in the response is now spelled `USAGE`.
 
 ## What happens when... 🔥🔥🔥🔥
 

@@ -1,0 +1,19 @@
+{
+  "name": "cloudflare-worker-middleman-api",
+  "version": "2.0.0",
+  "private": true,
+  "description": "A middleman API boilerplate for Cloudflare Workers",
+  "type": "module",
+  "main": "worker.js",
+  "scripts": {
+    "dev": "wrangler dev --var DEBUG:true",
+    "deploy": "wrangler deploy",
+    "test": "node --test"
+  },
+  "repository": "github:bnjmnrsh/CloudflareWorker-middleman-API",
+  "author": "Benjamin Rush (https://github.com/bnjmnrsh)",
+  "license": "MIT",
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  }
+}
